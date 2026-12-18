@@ -43,11 +43,7 @@ export function encrypt(plaintext, key) {
   return Buffer.concat([iv, tag, encrypted]).toString('base64');
 }
 
-/**
- * Decrypts AES-256-GCM encrypted data
- * Input: base64 string from encrypt()
- */
-export function decrypt(encryptedBase64, key) {
+function decryptWithKey(encryptedBase64, key) {
   if (!encryptedBase64) return '';
   try {
     const buf = Buffer.from(encryptedBase64, 'base64');
@@ -62,6 +58,26 @@ export function decrypt(encryptedBase64, key) {
   } catch {
     return '[decryption_failed]';
   }
+}
+
+/**
+ * Decrypts AES-256-GCM encrypted data
+ * Input: base64 string from encrypt()
+ * When called with the app key, transparently falls back to legacy key derivations
+ * so transactions encrypted before key-derivation updates remain readable.
+ */
+export function decrypt(encryptedBase64, key) {
+  const result = decryptWithKey(encryptedBase64, key);
+  if (result !== '[decryption_failed]') return result;
+
+  if (appKey && key && Buffer.isBuffer(key) && key.equals(appKey)) {
+    for (const legacyKey of getLegacyAppKeys()) {
+      const fallback = decryptWithKey(encryptedBase64, legacyKey);
+      if (fallback !== '[decryption_failed]') return fallback;
+    }
+  }
+
+  return '[decryption_failed]';
 }
 
 /**
@@ -86,6 +102,37 @@ export function hashKey(key) {
 
 // App-level encryption key derived from dedicated ENCRYPTION_MASTER_KEY
 let appKey = null;
+let legacyAppKeys = null;
+
+function getLegacyAppKeys() {
+  if (legacyAppKeys) return legacyAppKeys;
+
+  const candidates = [];
+  const jwt = process.env.JWT_SECRET;
+  const envSalt = process.env.ENCRYPTION_SALT;
+
+  // June 2026 derivation: JWT_SECRET || 'fallback_secret' with ENCRYPTION_SALT || 'default_salt'
+  if (jwt && envSalt) candidates.push([jwt, envSalt]);
+  if (jwt) candidates.push([jwt, 'default_salt']);
+  candidates.push(['fallback_secret', 'default_salt']);
+
+  // Oct 2026 fallback derivation (in case ENCRYPTION_MASTER_KEY was added later)
+  if (jwt) {
+    candidates.push([`${jwt}_master_key_savewise_2026`, `${jwt}_salt_savewise_2026`]);
+  }
+
+  const keys = [];
+  for (const [secret, salt] of candidates) {
+    const derived = deriveKey(secret, salt);
+    if (appKey && derived.equals(appKey)) continue;
+    if (!keys.some(k => k.equals(derived))) {
+      keys.push(derived);
+    }
+  }
+
+  legacyAppKeys = keys;
+  return legacyAppKeys;
+}
 
 export function getAppKey() {
   if (!appKey) {

@@ -292,6 +292,25 @@ app.post('/api/transactions/import-csv', auth, upload.single('file'), async (req
   } catch (e) { res.status(500).json({ error: 'Import failed' }); }
 });
 
+function decryptTransactionRow(row, key) {
+  let finalAmount = parseFloat(row.amount) || 0;
+  if (row.amount_enc) {
+    const decAmt = decrypt(row.amount_enc, key);
+    if (decAmt !== '[decryption_failed]') {
+      const parsed = parseFloat(decAmt);
+      if (Number.isFinite(parsed)) finalAmount = parsed;
+    }
+  }
+  let finalMerchant = row.merchant || '';
+  if (row.merchant_enc) {
+    const decMer = decrypt(row.merchant_enc, key);
+    if (decMer !== '[decryption_failed]') {
+      finalMerchant = decMer;
+    }
+  }
+  return { ...row, amount: finalAmount, merchant: finalMerchant };
+}
+
 app.get('/api/transactions', auth, async (req, res) => {
   const { month, category, type } = req.query;
   let sql = 'SELECT * FROM transactions WHERE user_id=?';
@@ -303,26 +322,7 @@ app.get('/api/transactions', auth, async (req, res) => {
   try { 
     const rows = await query.all(sql, params);
     const key = getAppKey();
-    const sanitizedRows = rows.map(r => {
-      let finalAmount = 0;
-      if (r.amount_enc) {
-        finalAmount = parseFloat(decrypt(r.amount_enc, key)) || 0;
-      } else {
-        finalAmount = parseFloat(r.amount) || 0;
-      }
-      let finalMerchant = '';
-      if (r.merchant_enc) {
-        finalMerchant = decrypt(r.merchant_enc, key);
-      } else {
-        finalMerchant = r.merchant || '';
-      }
-      return {
-        ...r,
-        amount: finalAmount,
-        merchant: finalMerchant
-      };
-    });
-    res.json(sanitizedRows); 
+    res.json(rows.map(r => decryptTransactionRow(r, key))); 
   }
   catch (e) { res.status(500).json({ error: 'Failed to retrieve transactions' }); }
 });
@@ -438,21 +438,7 @@ app.get('/api/dashboard/summary', auth, async (req, res) => {
     let totalIncome = 0, totalExpenses = 0;
     const catTotals = {}, dailyMap = {};
     const key = getAppKey();
-    const decryptedTxns = txns.map(t => {
-      let amt = 0;
-      if (t.amount_enc) {
-        amt = parseFloat(decrypt(t.amount_enc, key)) || 0;
-      } else {
-        amt = parseFloat(t.amount) || 0;
-      }
-      let mer = '';
-      if (t.merchant_enc) {
-        mer = decrypt(t.merchant_enc, key);
-      } else {
-        mer = t.merchant || '';
-      }
-      return { ...t, amount: amt, merchant: mer };
-    });
+    const decryptedTxns = txns.map(t => decryptTransactionRow(t, key));
 
     decryptedTxns.forEach(t => {
       const amt = t.amount;

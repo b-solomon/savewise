@@ -17,45 +17,63 @@ async function fetchYahoo(yahooSymbol) {
   const cached = CACHE.get(yahooSymbol);
   if (cached && Date.now() - cached.ts < CACHE_TTL) return cached.data;
 
-  try {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=1d&range=5d`;
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
-    });
+  const endpoints = [
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=1d&range=5d`,
+    `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=1d&range=5d`
+  ];
 
-    if (!res.ok) throw new Error(`Yahoo API ${res.status}`);
-    const json = await res.json();
-    const result = json.chart?.result?.[0];
-    if (!result) throw new Error('No data');
+  let lastErr = null;
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          'Accept': 'application/json'
+        },
+        signal: AbortSignal.timeout(8000)
+      });
 
-    const meta = result.meta;
-    const quotes = result.indicators?.quote?.[0];
-    const timestamps = result.timestamp || [];
+      if (!res.ok) throw new Error(`Yahoo API ${res.status}`);
+      const json = await res.json();
+      const result = json.chart?.result?.[0];
+      if (!result) throw new Error('No data');
 
-    const currentPrice = meta.regularMarketPrice || 0;
-    const previousClose = meta.chartPreviousClose || meta.previousClose || currentPrice;
-    const dayChange = currentPrice - previousClose;
-    const dayChangePct = previousClose > 0 ? (dayChange / previousClose) * 100 : 0;
-    const currency = meta.currency || 'INR';
+      const meta = result.meta;
+      const quotes = result.indicators?.quote?.[0];
 
-    // Build 5-day mini sparkline data
-    const sparkline = [];
-    if (quotes?.close) {
-      for (let i = 0; i < quotes.close.length; i++) {
-        if (quotes.close[i] != null) sparkline.push(quotes.close[i]);
+      // Build 5-day mini sparkline data
+      const sparkline = [];
+      if (quotes?.close) {
+        for (let i = 0; i < quotes.close.length; i++) {
+          if (quotes.close[i] != null) sparkline.push(quotes.close[i]);
+        }
       }
+
+      const currentPrice = meta.regularMarketPrice || meta.chartPreviousClose || meta.previousClose || sparkline[sparkline.length - 1] || 0;
+      const previousClose = meta.chartPreviousClose || meta.previousClose || currentPrice;
+      const dayChange = currentPrice - previousClose;
+      const dayChangePct = previousClose > 0 ? (dayChange / previousClose) * 100 : 0;
+      const currency = meta.currency || 'INR';
+
+      const data = {
+        symbol: meta.symbol, price: currentPrice, previousClose,
+        dayChange: Math.round(dayChange * 100) / 100,
+        dayChangePct: Math.round(dayChangePct * 100) / 100,
+        currency, sparkline,
+        name: meta.shortName || meta.symbol,
+        exchange: meta.exchangeName || ''
+      };
+
+      CACHE.set(yahooSymbol, { data, ts: Date.now() });
+      return data;
+    } catch (err) {
+      lastErr = err;
     }
-
-    const data = { symbol: meta.symbol, price: currentPrice, previousClose, dayChange: Math.round(dayChange * 100) / 100,
-      dayChangePct: Math.round(dayChangePct * 100) / 100, currency, sparkline, name: meta.shortName || meta.symbol,
-      exchange: meta.exchangeName || '' };
-
-    CACHE.set(yahooSymbol, { data, ts: Date.now() });
-    return data;
-  } catch (err) {
-    console.error(`Market data error for ${yahooSymbol}:`, err.message);
-    return { symbol: yahooSymbol, price: 0, dayChange: 0, dayChangePct: 0, error: err.message };
   }
+
+  console.error(`Market data error for ${yahooSymbol}:`, lastErr?.message);
+  if (cached?.data) return cached.data;
+  return { symbol: yahooSymbol, price: 0, dayChange: 0, dayChangePct: 0, error: lastErr?.message || 'Fetch failed' };
 }
 
 /**
@@ -63,10 +81,7 @@ async function fetchYahoo(yahooSymbol) {
  * Returns: array of { ...holding, livePrice, dayChange, dayChangePct, currentValue, pnl, pnlPct }
  */
 export async function getLivePrices(holdings) {
-  const results = [];
-
-  // Batch fetch (sequential to avoid rate limits)
-  for (const h of holdings) {
+  return Promise.all(holdings.map(async (h) => {
     const yahooSym = toYahooSymbol(h.symbol, h.exchange);
     const market = await fetchYahoo(yahooSym);
 
@@ -76,7 +91,7 @@ export async function getLivePrices(holdings) {
     const pnl = currentValue - investedValue;
     const pnlPct = investedValue > 0 ? (pnl / investedValue) * 100 : 0;
 
-    results.push({
+    return {
       ...h,
       livePrice: Math.round(livePrice * 100) / 100,
       dayChange: market.dayChange || 0,
@@ -89,10 +104,8 @@ export async function getLivePrices(holdings) {
       marketName: market.name || h.symbol,
       currency: market.currency || 'INR',
       priceError: market.error || null
-    });
-  }
-
-  return results;
+    };
+  }));
 }
 
 /**
