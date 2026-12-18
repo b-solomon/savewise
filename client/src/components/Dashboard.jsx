@@ -95,7 +95,7 @@ export default function Dashboard({ token, setActiveTab, month: propMonth, setMo
         <div className="glass rounded-2xl p-5 glass-hover">
           <div className="flex items-center justify-between mb-2"><span className="text-[10px] text-gray-500 uppercase tracking-wider">Balance</span><IndianRupee className="h-4 w-4 text-accent" /></div>
           <h3 className={`text-xl font-display font-bold ${(s?.balance || 0) >= 0 ? 'text-white' : 'text-expense'}`}>₹{fmtInr(s?.balance)}</h3>
-          <p className="text-[10px] text-gray-500 mt-1">{s?.transactionCount || 0} txns</p>
+          <p className="text-[10px] text-gray-500 mt-1">{s?.transactionCount || 0} this month • {s?.totalTransactionCount ?? s?.transactionCount ?? 0} total</p>
         </div>
         <div className="glass rounded-2xl p-5 glass-hover">
           <div className="flex items-center justify-between mb-2"><span className="text-[10px] text-gray-500 uppercase tracking-wider">Income</span><ArrowUpRight className="h-4 w-4 text-income" /></div>

@@ -430,16 +430,23 @@ app.post('/api/sync/simulate', auth, async (req, res) => {
 app.get('/api/dashboard/summary', auth, async (req, res) => {
   const month = req.query.month || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
   try {
-    const txns = await query.all('SELECT * FROM transactions WHERE user_id=? AND date LIKE ? ORDER BY date DESC', [req.user.id, month + '%']);
+    const allTxns = await query.all('SELECT * FROM transactions WHERE user_id=? ORDER BY date DESC, created_at DESC', [req.user.id]);
     const budgets = await query.all('SELECT * FROM budgets WHERE user_id=?', [req.user.id]);
     const cats = await query.all('SELECT * FROM categories WHERE user_id=0 OR user_id=?', [req.user.id]);
     const holdings = await query.all('SELECT * FROM holdings WHERE user_id=?', [req.user.id]);
 
-    let totalIncome = 0, totalExpenses = 0;
+    let totalIncome = 0, totalExpenses = 0, overallBalance = 0;
     const catTotals = {}, dailyMap = {};
     const key = getAppKey();
-    const decryptedTxns = txns.map(t => decryptTransactionRow(t, key));
+    const allDecrypted = allTxns.map(t => decryptTransactionRow(t, key));
 
+    allDecrypted.forEach(t => {
+      const amt = t.amount;
+      if (t.type === 'income') overallBalance += amt;
+      else overallBalance -= amt;
+    });
+
+    const decryptedTxns = allDecrypted.filter(t => t.date && t.date.startsWith(month));
     decryptedTxns.forEach(t => {
       const amt = t.amount;
       if (t.type === 'income') totalIncome += amt; else totalExpenses += amt;
@@ -466,9 +473,10 @@ app.get('/api/dashboard/summary', auth, async (req, res) => {
 
     res.json({
       month, totalIncome: Math.round(totalIncome * 100) / 100, totalExpenses: Math.round(totalExpenses * 100) / 100,
-      balance: Math.round((totalIncome - totalExpenses) * 100) / 100, categoryBreakdown,
+      balance: Math.round(overallBalance * 100) / 100, categoryBreakdown,
       dailyTrend: Object.values(dailyMap).sort((a, b) => a.date.localeCompare(b.date)),
       recentTransactions: decryptedTxns.slice(0, 10), transactionCount: decryptedTxns.length,
+      totalTransactionCount: allDecrypted.length,
       portfolioValue: Math.round(portfolioValue), portfolioInvested: Math.round(portfolioInvested),
       portfolioPnl: Math.round(portfolioValue - portfolioInvested), holdingsCount: holdings.length
     });
