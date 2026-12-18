@@ -5,9 +5,11 @@ import { authFetch, fmtInr } from '../api';
 
 const CAT_ICONS = {'Food & Dining':'🍕','Transport':'🚗','Shopping':'🛍️','Rent':'🏠','Bills & Utilities':'📱','Entertainment':'🎬','Health':'💊','Education':'📚','Groceries':'🛒','Insurance':'🛡️','EMI & Loans':'🏦','Other':'📌','Salary':'💰','Freelance':'💻','Investment':'📈','Refund':'↩️','Other Income':'💵'};
 
-export default function Dashboard({ token, setActiveTab }) {
+export default function Dashboard({ token, setActiveTab, month: propMonth, setMonth: propSetMonth }) {
   const [s, setS] = useState(null);
-  const [month, setMonth] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}`; });
+  const [localMonth, setLocalMonth] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}`; });
+  const month = propMonth ?? localMonth;
+  const setMonth = propSetMonth ?? setLocalMonth;
   const [showReportBanner, setShowReportBanner] = useState(false);
   const [prevMonthName, setPrevMonthName] = useState('');
 

@@ -17,6 +17,7 @@ export default function App() {
   const [token, setToken] = useState('');
   const [user, setUser] = useState(null);
   const [tab, setTab] = useState('dashboard');
+  const [month, setMonth] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`; });
   const [categories, setCategories] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -94,8 +95,8 @@ export default function App() {
 
   const content = () => {
     switch (tab) {
-      case 'dashboard': return <Dashboard token={token} setActiveTab={setTab} />;
-      case 'transactions': return <Transactions token={token} categories={categories} addToast={toast} />;
+      case 'dashboard': return <Dashboard token={token} setActiveTab={setTab} month={month} setMonth={setMonth} />;
+      case 'transactions': return <Transactions token={token} categories={categories} addToast={toast} month={month} setMonth={setMonth} />;
       case 'sync': return (
         <div className="flex-1 p-6 lg:p-8 overflow-y-auto max-h-screen">
           <BankSync token={token} phoneUrl={phoneUrl} showToast={(msg, type) => toast({ id: Date.now(), type, title: type === 'success' ? 'Success' : 'Error', message: msg })} />
@@ -105,7 +106,7 @@ export default function App() {
       case 'budgets': return <Budgets token={token} categories={categories} addToast={toast} />;
       case 'savings': return <SavingsGoals token={token} addToast={toast} />;
       case 'ai': return <AiAdvisor key={user?.id || 'default'} token={token} user={user} />;
-      default: return <Dashboard token={token} />;
+      default: return <Dashboard token={token} setActiveTab={setTab} month={month} setMonth={setMonth} />;
     }
   };
 

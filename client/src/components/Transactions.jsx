@@ -4,7 +4,7 @@ import { authFetch } from '../api';
 
 const CAT_ICONS = {'Food & Dining':'🍕','Transport':'🚗','Shopping':'🛍️','Rent':'🏠','Bills & Utilities':'📱','Entertainment':'🎬','Health':'💊','Education':'📚','Groceries':'🛒','Insurance':'🛡️','EMI & Loans':'🏦','Other':'📌','Salary':'💰','Freelance':'💻','Investment':'📈','Refund':'↩️','Other Income':'💵'};
 
-export default function Transactions({ token, categories = [], addToast }) {
+export default function Transactions({ token, categories = [], addToast, month: propMonth, setMonth: propSetMonth }) {
   const [sms, setSms] = useState('');
   const [results, setResults] = useState([]);
   const [parsing, setParsing] = useState(false);
@@ -12,7 +12,9 @@ export default function Transactions({ token, categories = [], addToast }) {
   const [filterCat, setFilterCat] = useState('');
   const [filterType, setFilterType] = useState('');
   const [search, setSearch] = useState('');
-  const [month, setMonth] = useState(() => { const n=new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}`; });
+  const [localMonth, setLocalMonth] = useState(() => { const n=new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}`; });
+  const month = propMonth ?? localMonth;
+  const setMonth = propSetMonth ?? setLocalMonth;
   const fileRef = useRef(null);
 
   // Manual Transaction Form States
