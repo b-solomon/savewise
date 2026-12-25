@@ -166,7 +166,7 @@ export default function App() {
         <div className="w-9 h-9" /> {/* balance/spacing placeholder */}
       </div>
 
-      <Sidebar activeTab={tab} setActiveTab={setTab} user={user} onLogout={logout} isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} phoneUrl={phoneUrl} />
+      <Sidebar activeTab={tab} setActiveTab={setTab} user={user} onLogout={logout} isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} phoneUrl={phoneUrl} isInstalled={isInstalled} />
       <div className="flex-1 flex flex-col min-w-0 relative">
         <div className="absolute top-0 right-1/4 w-[40vw] h-[30vh] rounded-full bg-savings/4 blur-[140px] pointer-events-none animate-glow" />
         <div className="absolute bottom-1/4 left-1/4 w-[35vw] h-[25vh] rounded-full bg-accent/4 blur-[140px] pointer-events-none animate-glow" style={{ animationDelay: '-4s' }} />

@@ -10,7 +10,7 @@ const MENU = [
   { id:'download', name:'Download App', icon: Download },
 ];
 
-export default function Sidebar({ activeTab, setActiveTab, user, onLogout, isOpen, onClose, phoneUrl }) {
+export default function Sidebar({ activeTab, setActiveTab, user, onLogout, isOpen, onClose, phoneUrl, isInstalled }) {
   return (
     <>
       {/* Mobile Backdrop */}
@@ -38,7 +38,36 @@ export default function Sidebar({ activeTab, setActiveTab, user, onLogout, isOpe
 
         <nav className="flex-1 px-3 py-5 space-y-1">
           {MENU.map(item => {
-            const Icon = item.icon; const active = activeTab === item.id;
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            const isDownload = item.id === 'download';
+
+            if (isDownload) {
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => { setActiveTab(item.id); onClose(); }}
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 mt-3 rounded-xl text-sm font-semibold transition-all cursor-pointer group border ${
+                    active
+                      ? 'bg-gradient-to-r from-savings/25 to-emerald-400/15 border-savings/50 text-white shadow-lg shadow-savings/15'
+                      : 'bg-gradient-to-r from-savings/10 to-emerald-400/5 border-savings/25 text-emerald-200 hover:border-savings/50 hover:from-savings/20 hover:to-emerald-400/10'
+                  }`}
+                >
+                  <span className="p-1.5 rounded-lg bg-gradient-to-tr from-savings to-emerald-400 text-white shadow-md shadow-savings/30 group-hover:scale-105 transition-transform">
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <span>{item.name}</span>
+                  <span className={`ml-auto text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                    isInstalled
+                      ? 'bg-white/10 text-emerald-300'
+                      : 'bg-savings text-white shadow-[0_0_10px_rgba(16,185,129,0.5)] animate-pulse'
+                  }`}>
+                    {isInstalled ? 'Ready' : 'Get'}
+                  </span>
+                </button>
+              );
+            }
+
             return (
               <button key={item.id} onClick={()=>{setActiveTab(item.id); onClose();}}
                 className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer group ${active ? 'bg-savings/10 text-white' : 'text-gray-400 hover:text-gray-200 hover:bg-white/3'}`}>
