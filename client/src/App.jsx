@@ -8,6 +8,7 @@ import Budgets from './components/Budgets';
 import SavingsGoals from './components/SavingsGoals';
 import AiAdvisor from './components/AiAdvisor';
 import BankSync from './components/BankSync';
+import DownloadApp from './components/DownloadApp';
 import { X, Menu, Wallet } from 'lucide-react';
 import { authFetch } from './api';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -24,6 +25,38 @@ export default function App() {
   const [phoneUrl, setPhoneUrl] = useState('');
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [showLoader, setShowLoader] = useState(true);
+  const [installPrompt, setInstallPrompt] = useState(null);
+  const [isInstalled, setIsInstalled] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  });
+
+  useEffect(() => {
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    const onAppInstalled = () => {
+      setIsInstalled(true);
+      setInstallPrompt(null);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onAppInstalled);
+    };
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice?.outcome === 'accepted') {
+      setInstallPrompt(null);
+      setIsInstalled(true);
+    }
+  };
 
   // Auto-restore session from secure HttpOnly cookie on page load (with 1.5s fast timeout)
   useEffect(() => {
@@ -106,6 +139,7 @@ export default function App() {
       case 'budgets': return <Budgets token={token} categories={categories} addToast={toast} />;
       case 'savings': return <SavingsGoals token={token} addToast={toast} />;
       case 'ai': return <AiAdvisor key={user?.id || 'default'} token={token} user={user} />;
+      case 'download': return <DownloadApp installPrompt={installPrompt} onInstallClick={handleInstallApp} isInstalled={isInstalled} />;
       default: return <Dashboard token={token} setActiveTab={setTab} month={month} setMonth={setMonth} />;
     }
   };

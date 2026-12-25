@@ -1,4 +1,4 @@
-import { Wallet, LayoutDashboard, ArrowLeftRight, TrendingUp, Target, PiggyBank, MessageSquareCode, LogOut, User, Shield, X, Smartphone } from 'lucide-react';
+import { Wallet, LayoutDashboard, ArrowLeftRight, TrendingUp, Target, PiggyBank, MessageSquareCode, LogOut, User, Shield, X, Smartphone, Download } from 'lucide-react';
 const MENU = [
   { id:'dashboard', name:'Dashboard', icon: LayoutDashboard },
   { id:'transactions', name:'Transactions', icon: ArrowLeftRight },
@@ -7,6 +7,7 @@ const MENU = [
   { id:'budgets', name:'Budgets', icon: Target },
   { id:'savings', name:'Savings Goals', icon: PiggyBank },
   { id:'ai', name:'AI Advisor', icon: MessageSquareCode },
+  { id:'download', name:'Download App', icon: Download },
 ];
 
 export default function Sidebar({ activeTab, setActiveTab, user, onLogout, isOpen, onClose, phoneUrl }) {
