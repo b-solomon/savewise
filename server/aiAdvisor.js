@@ -6,6 +6,8 @@ import { getNseMarketOverview } from './nseMcpClient.js';
 
 let openaiInstance = null;
 let openrouterInstance = null;
+let geminiInstance = null;
+let nvidiaInstance = null;
 
 function getOpenAIClient() {
   if (!openaiInstance && process.env.OPENAI_API_KEY) {
@@ -17,6 +19,30 @@ function getOpenAIClient() {
   return openaiInstance;
 }
 
+function getGeminiClient() {
+  const raw = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (!geminiInstance && raw && raw.trim()) {
+    geminiInstance = new OpenAI({
+      apiKey: raw.trim(),
+      baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/'
+    });
+  }
+  return geminiInstance;
+}
+
+function getNvidiaClient() {
+  if (!nvidiaInstance && process.env.NVIDIA_API_KEY) {
+    const key = process.env.NVIDIA_API_KEY.trim();
+    if (key) {
+      nvidiaInstance = new OpenAI({
+        apiKey: key,
+        baseURL: 'https://integrate.api.nvidia.com/v1'
+      });
+    }
+  }
+  return nvidiaInstance;
+}
+
 function getOpenRouterClient() {
   if (!openrouterInstance && process.env.OPENROUTER_API_KEY) {
     const key = process.env.OPENROUTER_API_KEY.trim();
@@ -25,7 +51,7 @@ function getOpenRouterClient() {
         apiKey: key,
         baseURL: "https://openrouter.ai/api/v1",
         defaultHeaders: {
-          "HTTP-Referer": "http://localhost:3001",
+          "HTTP-Referer": process.env.APP_URL || "https://savewise.vercel.app",
           "X-Title": "SaveWise"
         }
       });
@@ -262,14 +288,25 @@ async function executeToolCall(userId, tc) {
 }
 
 async function callClientWithTools(client, modelName, chatMsgs, userId) {
-  const completion = await client.chat.completions.create({
-    model: modelName,
-    messages: chatMsgs,
-    tools,
-    tool_choice: 'auto',
-    max_tokens: 1000,
-    temperature: 0.7
-  });
+  let completion;
+  try {
+    completion = await client.chat.completions.create({
+      model: modelName,
+      messages: chatMsgs,
+      tools,
+      tool_choice: 'auto',
+      max_tokens: 1000,
+      temperature: 0.7
+    });
+  } catch (toolErr) {
+    // Many free OpenRouter / NVIDIA models reject tool-calling; retry without tools
+    completion = await client.chat.completions.create({
+      model: modelName,
+      messages: chatMsgs,
+      max_tokens: 1000,
+      temperature: 0.7
+    });
+  }
 
   const responseMsg = completion.choices[0].message;
   if (responseMsg.tool_calls && responseMsg.tool_calls.length > 0) {
@@ -327,32 +364,25 @@ Rules:
 - End with a brief disclaimer: "This is AI-generated guidance, not certified financial advice."`;
 
   let aiResponse = null;
+  let lastError = '';
+  const chatMsgs = [{ role: 'system', content: systemPrompt }, ...messages.map(m => ({ role: m.sender === 'user' ? 'user' : 'assistant', content: m.text }))];
 
-  // Try OpenAI first
-  const openai = getOpenAIClient();
-  if (openai) {
-    try {
-      const chatMsgs = [{ role: 'system', content: systemPrompt }, ...messages.map(m => ({ role: m.sender === 'user' ? 'user' : 'assistant', content: m.text }))];
-      aiResponse = await callClientWithTools(openai, 'gpt-4o-mini', chatMsgs, userId);
-    } catch (err) { 
-      console.error('OpenAI error, falling back to OpenRouter...', err.message); 
-    }
-  }
+  const providers = [
+    { name: 'OpenAI', client: getOpenAIClient(), models: ['gpt-4o-mini'] },
+    { name: 'Google Gemini', client: getGeminiClient(), models: ['gemini-2.5-flash', 'gemini-2.0-flash'] },
+    { name: 'NVIDIA NIM', client: getNvidiaClient(), models: ['meta/llama-3.1-70b-instruct'] },
+    { name: 'OpenRouter', client: getOpenRouterClient(), models: ['openrouter/free', 'google/gemini-2.0-flash-exp:free', 'google/gemini-2.5-flash'] }
+  ];
 
-  // Try OpenRouter next
-  if (!aiResponse) {
-    const openrouter = getOpenRouterClient();
-    if (openrouter) {
-      const chatMsgs = [{ role: 'system', content: systemPrompt }, ...messages.map(m => ({ role: m.sender === 'user' ? 'user' : 'assistant', content: m.text }))];
+  for (const p of providers) {
+    if (!p.client || aiResponse) continue;
+    for (const model of p.models) {
       try {
-        aiResponse = await callClientWithTools(openrouter, 'openrouter/free', chatMsgs, userId);
+        aiResponse = await callClientWithTools(p.client, model, chatMsgs, userId);
+        if (aiResponse) break;
       } catch (err) {
-        console.error('OpenRouter free model error, trying paid model fallback:', err.message);
-        try {
-          aiResponse = await callClientWithTools(openrouter, 'google/gemini-2.5-flash', chatMsgs, userId);
-        } catch (paidErr) {
-          console.error('OpenRouter paid model fallback error:', paidErr.message);
-        }
+        lastError = `${p.name} (${model}): ${err.message}`;
+        console.error(lastError);
       }
     }
   }
@@ -360,6 +390,8 @@ Rules:
   if (aiResponse) {
     return { text: aiResponse, sender: 'ai', timestamp: new Date().toISOString() };
   }
+
+  const hasAnyKey = !!(process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.NVIDIA_API_KEY || process.env.OPENROUTER_API_KEY);
 
   // Offline fallback
   const last = messages[messages.length - 1]?.text?.toLowerCase() || '';
@@ -391,7 +423,10 @@ Rules:
   } else {
     reply = `**${month} Financial Snapshot:**\n\n• 💰 Income: ₹${ctx.totalIncome.toLocaleString('en-IN')}\n• 💸 Expenses: ₹${ctx.totalExpenses.toLocaleString('en-IN')}\n• 📊 Balance: ₹${ctx.balance.toLocaleString('en-IN')}\n• 📋 Transactions: ${ctx.txnCount}\n\nTop spending: ${ctx.topSpending.slice(0, 3).map(c => `${c.category} (₹${c.spent.toLocaleString('en-IN')})`).join(', ')}\n\nAsk me about cutting expenses, tracking goals, or portfolio analysis!`;
   }
-  return { text: reply + '\n\n*Using offline mode. Configure an OpenAI or OpenRouter key for richer analysis.*', sender: 'ai', timestamp: new Date().toISOString() };
+  const footerNote = hasAnyKey
+    ? `*AI provider temporarily unavailable (${lastError || 'request failed'}). Showing live NSE & portfolio summary.*`
+    : '*Using offline mode. Configure an OpenAI, Gemini, NVIDIA, or OpenRouter key for richer analysis.*';
+  return { text: reply + '\n\n' + footerNote, sender: 'ai', timestamp: new Date().toISOString() };
 }
 
 export async function generateMonthlyReport(userId, month) {
