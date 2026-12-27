@@ -92,7 +92,15 @@ export default function Portfolio({ token, addToast }) {
   return (
     <div className="flex-1 p-6 lg:p-8 space-y-5 overflow-y-auto max-h-screen">
       <div className="flex flex-wrap justify-between items-center gap-3">
-        <div><h2 className="text-2xl lg:text-3xl font-display font-bold text-white">Portfolio</h2><p className="text-gray-500 text-xs mt-1">Live P&L • NSE/BSE & US Stocks</p></div>
+        <div>
+          <h2 className="text-2xl lg:text-3xl font-display font-bold text-white">Portfolio</h2>
+          <div className="flex flex-wrap items-center gap-2 mt-1">
+            <p className="text-gray-500 text-xs">Live P&amp;L • NSE/BSE &amp; US Stocks</p>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-savings/10 border border-savings/25 text-savings text-[10px] font-medium">
+              <span className="w-1.5 h-1.5 rounded-full bg-savings animate-pulse" /> NSE MCP (3–4m live)
+            </span>
+          </div>
+        </div>
         <div className="flex gap-2">
           <button onClick={fetchHoldings} className="p-2.5 rounded-xl glass text-gray-400 hover:text-white cursor-pointer"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
           <button onClick={() => setShowAdd(!showAdd)} className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-savings to-emerald-400 text-white text-xs font-semibold cursor-pointer flex items-center gap-1.5">
@@ -167,10 +175,17 @@ export default function Portfolio({ token, addToast }) {
               <th className="text-left p-3.5">Stock</th><th className="text-right p-3.5">Qty</th><th className="text-right p-3.5">Avg Buy</th>
               <th className="text-right p-3.5">Live Price</th><th className="text-right p-3.5">Day Chg</th>
               <th className="text-right p-3.5">Invested</th><th className="text-right p-3.5">Current</th>
-              <th className="text-right p-3.5">P&L</th><th className="p-3.5"></th>
+              <th className="text-right p-3.5">P&L</th><th className="text-left p-3.5">Signal (Buy / Hold / Sell)</th><th className="p-3.5"></th>
             </tr></thead>
             <tbody>
-              {holdings.map(h => (
+              {holdings.map(h => {
+                const sig = h.signal;
+                const sigClass = sig?.action === 'BUY'
+                  ? 'bg-profit/15 text-profit border-profit/30'
+                  : sig?.action === 'SELL'
+                    ? 'bg-loss/15 text-loss border-loss/30'
+                    : 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+                return (
                 <tr key={h.id} className="border-b border-white/3 hover:bg-white/2 transition-colors">
                   <td className="p-3.5">
                     <div className="font-semibold text-white">{h.symbol}</div>
@@ -180,6 +195,7 @@ export default function Portfolio({ token, addToast }) {
                   <td className="text-right p-3.5 text-gray-300">₹{h.avg_buy_price.toLocaleString('en-IN')}</td>
                   <td className="text-right p-3.5 font-semibold text-white">
                     {h.priceError ? <span className="text-gray-500">N/A</span> : `₹${h.livePrice?.toLocaleString('en-IN')}`}
+                    {h.dataSource && <div className="text-[9px] font-normal text-gray-500">{h.dataSource}</div>}
                   </td>
                   <td className={`text-right p-3.5 ${(h.dayChangePct||0) >= 0 ? 'text-profit' : 'text-loss'}`}>
                     {h.dayChangePct >= 0 ? '+' : ''}{h.dayChangePct?.toFixed(2)}%
@@ -190,11 +206,26 @@ export default function Portfolio({ token, addToast }) {
                     <div>{h.pnl >= 0 ? '+' : ''}₹{Math.round(h.pnl||0).toLocaleString('en-IN')}</div>
                     <div className="text-[9px] font-normal">({h.pnlPct >= 0 ? '+' : ''}{h.pnlPct?.toFixed(2)}%)</div>
                   </td>
+                  <td className="p-3.5 min-w-[175px]">
+                    {sig ? (
+                      <div className="space-y-1" title={sig.reason}>
+                        <div className="flex items-center gap-1.5">
+                          <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${sigClass}`}>
+                            {sig.action} {sig.confidence}%
+                          </span>
+                        </div>
+                        <div className="text-[9px] text-gray-400">
+                          B {sig.buyProb}% • H {sig.holdProb}% • S {sig.sellProb}%
+                        </div>
+                      </div>
+                    ) : <span className="text-gray-600">—</span>}
+                  </td>
                   <td className="p-3.5">
                     <button onClick={() => handleDel(h.id, h.symbol)} className="p-1 rounded-lg text-gray-600 hover:text-expense hover:bg-expense/10 cursor-pointer"><Trash2 className="h-3 w-3" /></button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

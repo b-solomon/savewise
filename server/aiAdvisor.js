@@ -1,6 +1,8 @@
 import OpenAI from 'openai';
 import { query } from './database.js';
 import { getAppKey, encrypt, decrypt } from './crypto.js';
+import { getLivePrices } from './marketData.js';
+import { getNseMarketOverview } from './nseMcpClient.js';
 
 let openaiInstance = null;
 let openrouterInstance = null;
@@ -59,12 +61,33 @@ async function buildContext(userId, month) {
     }
   });
 
+  const [livePortfolio, nseMarketOverview] = await Promise.all([
+    holdings.length > 0 ? getLivePrices(holdings).catch(() => holdings) : Promise.resolve([]),
+    getNseMarketOverview().catch(() => null)
+  ]);
+
   return {
     month, totalIncome: Math.round(totalIncome), totalExpenses: Math.round(totalExpenses),
     balance: Math.round(totalIncome - totalExpenses),
     topSpending: Object.entries(catSpend).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([c, v]) => ({ category: c, spent: Math.round(v) })),
     budgets: budgets.map(b => ({ category: b.category, limit: b.monthly_limit, spent: Math.round(catSpend[b.category] || 0), pct: Math.round(((catSpend[b.category] || 0) / b.monthly_limit) * 100) })),
-    savingsGoals: goals, portfolio: holdings, txnCount: txns.length
+    savingsGoals: goals,
+    portfolio: livePortfolio.map(h => ({
+      symbol: h.symbol,
+      exchange: h.exchange,
+      quantity: h.quantity,
+      avgBuyPrice: h.avg_buy_price,
+      livePrice: h.livePrice ?? h.avg_buy_price,
+      pnl: h.pnl ?? 0,
+      pnlPct: h.pnlPct ?? 0,
+      fiftyTwoWeekHigh: h.fiftyTwoWeekHigh,
+      fiftyTwoWeekLow: h.fiftyTwoWeekLow,
+      perChange30d: h.perChange30d,
+      dataSource: h.dataSource || 'Portfolio',
+      signal: h.signal || null
+    })),
+    nseMarketOverview,
+    txnCount: txns.length
   };
 }
 
@@ -299,7 +322,7 @@ Rules:
 - Suggest specific areas to cut spending
 - Mention budget violations if any
 - Comment on savings goal progress
-- If they have a portfolio, mention stock performance
+- Use the live NSE MCP market data (nseMarketOverview: NIFTY 50, NIFTY BANK, INDIA VIX, topGainers, topLosers) and each holding's livePrice, 52W range, P&L, and signal (Buy/Hold/Sell probabilities) to recommend whether to buy, hold, or sell—and highlight opportunities if they ask what to buy
 - You can add transactions or stock holdings to the user's database directly using the provided tools when they ask you to add them. When you successfully use a tool, confirm it to the user.
 - End with a brief disclaimer: "This is AI-generated guidance, not certified financial advice."`;
 
@@ -341,7 +364,26 @@ Rules:
   // Offline fallback
   const last = messages[messages.length - 1]?.text?.toLowerCase() || '';
   let reply;
-  if (last.includes('cut') || last.includes('save') || last.includes('reduce')) {
+  if (last.includes('stock') || last.includes('portfolio') || last.includes('buy') || last.includes('sell') || last.includes('hold') || last.includes('market') || last.includes('nifty')) {
+    const lines = [];
+    if (ctx.nseMarketOverview?.indices?.length) {
+      lines.push('**NSE Live Market (3–4m cached):**');
+      lines.push(ctx.nseMarketOverview.indices.map(i => `• **${i.name}**: ${i.last.toLocaleString('en-IN')} (${i.perChange >= 0 ? '+' : ''}${i.perChange.toFixed(2)}%)`).join('\n'));
+    }
+    if (ctx.portfolio.length) {
+      lines.push('\n**Your Portfolio Signals:**');
+      lines.push(ctx.portfolio.map(p => {
+        const sig = p.signal ? `**${p.signal.action} (${p.signal.confidence}%)** — Buy ${p.signal.buyProb}% / Hold ${p.signal.holdProb}% / Sell ${p.signal.sellProb}% (${p.signal.reason})` : 'HOLD';
+        return `• **${p.symbol}** (${p.exchange}): Live ₹${p.livePrice} vs Avg ₹${p.avgBuyPrice} | P&L: ${p.pnl >= 0 ? '+' : ''}₹${p.pnl} (${p.pnlPct >= 0 ? '+' : ''}${p.pnlPct}%)\n  → Signal: ${sig}`;
+      }).join('\n'));
+    } else {
+      lines.push('\nNo holdings in your portfolio yet. Add stocks in the Portfolio tab to get Buy/Hold/Sell probabilities.');
+    }
+    if (ctx.nseMarketOverview?.topGainers?.length) {
+      lines.push('\n**Top NSE Gainers Today:** ' + ctx.nseMarketOverview.topGainers.map(g => `${g.symbol} (+${g.perChange.toFixed(2)}%)`).join(', '));
+    }
+    reply = lines.join('\n') + '\n\n*Educational technical signals only, not certified financial advice.*';
+  } else if (last.includes('cut') || last.includes('save') || last.includes('reduce')) {
     const top = ctx.topSpending.slice(0, 3);
     reply = `Your top spending categories this month:\n\n${top.map(c => `• **${c.category}**: ₹${c.spent.toLocaleString('en-IN')}`).join('\n')}\n\n**Savings tips:**\n• Reduce ${top[0]?.category || 'top category'} by 20% → save ₹${Math.round((top[0]?.spent || 0) * 0.2).toLocaleString('en-IN')}/month\n• Set budget limits for each category\n• Review subscriptions — cancel unused ones`;
   } else if (last.includes('goal') || last.includes('track')) {
